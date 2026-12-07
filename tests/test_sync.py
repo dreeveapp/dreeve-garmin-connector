@@ -24,7 +24,7 @@ from tests.stubs import FakeClock, FakeGarminClient, StubGarminSession
 FIXTURES = Path(__file__).parent / "fixtures"
 LISTING = json.loads((FIXTURES / "garmin-activities.json").read_text(encoding="utf-8"))
 ARCHIVE = (FIXTURES / "activity-single-fit.zip").read_bytes()
-ARCHIVE_WITHOUT_FIT = (FIXTURES / "activity-no-fit.zip").read_bytes()
+ARCHIVE_WITHOUT_ACTIVITY_FILE = (FIXTURES / "activity-no-activity-file.zip").read_bytes()
 MALFORMED_ARCHIVE = (FIXTURES / "activity-malformed.zip").read_bytes()
 
 NOW = datetime(2026, 7, 25, 10, 0, tzinfo=UTC)
@@ -292,10 +292,10 @@ def test_an_activity_gives_up_after_max_attempts(tmp_path: Path) -> None:
     assert entry.attempts == 2
 
 
-def test_an_activity_without_a_fit_falls_back_to_tcx(tmp_path: Path) -> None:
+def test_an_activity_without_an_activity_file_in_its_original_falls_back_to_tcx(tmp_path: Path) -> None:
     client = FakeGarminClient(
         activities=(RIDE,),
-        archives={"111": ARCHIVE_WITHOUT_FIT},
+        archives={"111": ARCHIVE_WITHOUT_ACTIVITY_FILE},
         fallbacks={"111": b"<TrainingCenterDatabase/>"},
     )
     harness = harness_for(tmp_path, client)
@@ -320,7 +320,11 @@ def test_an_activity_garmin_has_no_file_for_falls_back_too(tmp_path: Path) -> No
 
 
 def test_an_activity_with_no_file_anywhere_is_recorded_as_such_permanently(tmp_path: Path) -> None:
-    harness = harness_for(tmp_path, FakeGarminClient(activities=(RIDE,), archives={"111": ARCHIVE_WITHOUT_FIT}))
+    client = FakeGarminClient(
+        activities=(RIDE,),
+        archives={"111": ARCHIVE_WITHOUT_ACTIVITY_FILE},
+    )
+    harness = harness_for(tmp_path, client)
 
     result = harness.sync.run_once()
 
@@ -338,7 +342,7 @@ def test_an_activity_with_no_file_anywhere_is_recorded_as_such_permanently(tmp_p
 def test_the_fallback_can_be_turned_off(tmp_path: Path) -> None:
     client = FakeGarminClient(
         activities=(RIDE,),
-        archives={"111": ARCHIVE_WITHOUT_FIT},
+        archives={"111": ARCHIVE_WITHOUT_ACTIVITY_FILE},
         fallbacks={"111": b"<TrainingCenterDatabase/>"},
     )
     harness = harness_for(tmp_path, client, FALLBACK_FORMAT="none")
@@ -361,7 +365,11 @@ def test_an_activity_deleted_in_garmin_is_not_chased_with_a_fallback(tmp_path: P
 
 
 def test_a_missing_fallback_settles_the_activity(tmp_path: Path) -> None:
-    harness = harness_for(tmp_path, FakeGarminClient(activities=(RIDE,), archives={"111": ARCHIVE_WITHOUT_FIT}))
+    client = FakeGarminClient(
+        activities=(RIDE,),
+        archives={"111": ARCHIVE_WITHOUT_ACTIVITY_FILE},
+    )
+    harness = harness_for(tmp_path, client)
 
     result = harness.sync.run_once()
 

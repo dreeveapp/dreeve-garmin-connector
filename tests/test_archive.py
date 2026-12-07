@@ -26,9 +26,9 @@ def test_it_numbers_the_files_when_an_archive_holds_several() -> None:
     )
 
 
-def test_an_archive_without_a_fit_file_comes_back_empty() -> None:
+def test_an_archive_without_an_activity_file_comes_back_empty() -> None:
     # Manually entered activities have no device file; that is a fact about the activity, not a failure.
-    assert extract_fit_files((FIXTURES / "activity-no-fit.zip").read_bytes(), ACTIVITY_ID) == ()
+    assert extract_fit_files((FIXTURES / "activity-no-activity-file.zip").read_bytes(), ACTIVITY_ID) == ()
 
 
 def test_it_recognises_a_fit_file_whatever_the_case_and_ignores_everything_else() -> None:
