@@ -25,7 +25,7 @@ class ActivityFile:
     contents: bytes
 
 
-def extract_fit_files(archive: bytes, activity_id: str) -> tuple[ActivityFile, ...]:
+def extract_activity_files(archive: bytes, activity_id: str) -> tuple[ActivityFile, ...]:
     """Every `.fit` in the archive, named after the activity. An archive without one comes back empty."""
     try:
         with zipfile.ZipFile(BytesIO(archive)) as bundle:

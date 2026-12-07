@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
 
-from dreeve_garmin_connector.archive import ActivityFile, InvalidArchive, extract_fit_files
+from dreeve_garmin_connector.archive import ActivityFile, InvalidArchive, extract_activity_files
 from dreeve_garmin_connector.config import Config, FallbackFormat
 from dreeve_garmin_connector.delivery import DeliveryOutcome, UndeliverableFile, WatchFolder
 from dreeve_garmin_connector.garmin import (
@@ -251,7 +251,7 @@ class Sync:
 
     def _files_for(self, entry: LedgerEntry) -> tuple[ActivityFile, ...]:
         try:
-            files = extract_fit_files(self._client.download_original(entry.activity_id), entry.activity_id)
+            files = extract_activity_files(self._client.download_original(entry.activity_id), entry.activity_id)
         except ActivityNotFound:
             # Deleted in Garmin since it was listed. No format will produce a file for it.
             return ()
