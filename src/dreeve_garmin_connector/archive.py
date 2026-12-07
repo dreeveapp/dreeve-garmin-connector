@@ -1,8 +1,8 @@
 """Turning a Garmin `ORIGINAL` download into the files that belong in the watch folder.
 
 Garmin hands back a zip, not a FIT file. Almost always it holds exactly one `.fit`, but it can hold
-several, none at all, or entries with names we have no business trusting — so nothing from inside
-the archive is ever used as a path.
+several, a `.tcx` or `.gpx` instead, none at all, or entries with names we have no business
+trusting — so nothing from inside the archive is ever used as a path.
 """
 
 import logging
@@ -10,7 +10,7 @@ import zipfile
 from dataclasses import dataclass
 from io import BytesIO
 
-FIT_SUFFIX = ".fit"
+ACTIVITY_FILE_SUFFIXES = (".fit", ".tcx", ".gpx")
 
 logger = logging.getLogger(__name__)
 
@@ -25,28 +25,40 @@ class ActivityFile:
     contents: bytes
 
 
-def extract_fit_files(archive: bytes, activity_id: str) -> tuple[ActivityFile, ...]:
-    """Every `.fit` in the archive, named after the activity. An archive without one comes back empty."""
+def extract_activity_files(archive: bytes, activity_id: str) -> tuple[ActivityFile, ...]:
+    """Every `.fit` in the archive, else every `.tcx`, else every `.gpx`, named after the activity.
+
+    An archive without any of them comes back empty.
+    """
     try:
         with zipfile.ZipFile(BytesIO(archive)) as bundle:
-            entries = sorted((info for info in bundle.infolist() if _is_fit(info)), key=lambda info: _basename(info))
+            suffix, entries = _preferred_entries(bundle)
             contents = [bundle.read(info) for info in entries]
     except (zipfile.BadZipFile, OSError, EOFError, RuntimeError) as exception:
         raise InvalidArchive(f"The archive for activity {activity_id} could not be read: {exception}.") from exception
 
     if not contents:
-        logger.debug("Archive for activity %s holds no .fit file", activity_id)
+        logger.debug("Archive for activity %s holds no .fit, .tcx or .gpx file", activity_id)
 
     # Named after the activity rather than after the entry: the activity id is the one name that is
     # guaranteed unique, predictable and free of anything resembling a path.
     return tuple(
-        ActivityFile(name=_file_name(activity_id, index, len(contents)), contents=payload)
+        ActivityFile(name=_file_name(activity_id, suffix, index, len(contents)), contents=payload)
         for index, payload in enumerate(contents)
     )
 
 
-def _is_fit(info: zipfile.ZipInfo) -> bool:
-    return not info.is_dir() and _basename(info).lower().endswith(FIT_SUFFIX)
+def _preferred_entries(bundle: zipfile.ZipFile) -> tuple[str, list[zipfile.ZipInfo]]:
+    for suffix in ACTIVITY_FILE_SUFFIXES:
+        entries = sorted((info for info in bundle.infolist() if _has_suffix(info, suffix)), key=_basename)
+        if entries:
+            return suffix, entries
+
+    return ACTIVITY_FILE_SUFFIXES[0], []
+
+
+def _has_suffix(info: zipfile.ZipInfo, suffix: str) -> bool:
+    return not info.is_dir() and _basename(info).lower().endswith(suffix)
 
 
 def _basename(info: zipfile.ZipInfo) -> str:
@@ -54,8 +66,8 @@ def _basename(info: zipfile.ZipInfo) -> str:
     return info.filename.replace("\\", "/").rsplit("/", 1)[-1]
 
 
-def _file_name(activity_id: str, index: int, total: int) -> str:
+def _file_name(activity_id: str, suffix: str, index: int, total: int) -> str:
     if total == 1:
-        return f"{activity_id}{FIT_SUFFIX}"
+        return f"{activity_id}{suffix}"
 
-    return f"{activity_id}_{index + 1}{FIT_SUFFIX}"
+    return f"{activity_id}_{index + 1}{suffix}"
