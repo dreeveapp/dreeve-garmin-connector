@@ -24,6 +24,7 @@ from tests.stubs import FakeClock, FakeGarminClient, StubGarminSession
 FIXTURES = Path(__file__).parent / "fixtures"
 LISTING = json.loads((FIXTURES / "garmin-activities.json").read_text(encoding="utf-8"))
 ARCHIVE = (FIXTURES / "activity-single-fit.zip").read_bytes()
+ARCHIVE_WITH_TCX = (FIXTURES / "activity-tcx.zip").read_bytes()
 ARCHIVE_WITHOUT_ACTIVITY_FILE = (FIXTURES / "activity-no-activity-file.zip").read_bytes()
 MALFORMED_ARCHIVE = (FIXTURES / "activity-malformed.zip").read_bytes()
 
@@ -290,6 +291,20 @@ def test_an_activity_gives_up_after_max_attempts(tmp_path: Path) -> None:
     entry = harness.ledger.entry("111")
     assert entry is not None
     assert entry.attempts == 2
+
+
+def test_it_delivers_the_tcx_in_an_original_without_a_fit(tmp_path: Path) -> None:
+    client = FakeGarminClient(activities=(RIDE,), archives={"111": ARCHIVE_WITH_TCX})
+    harness = harness_for(tmp_path, client)
+
+    result = harness.sync.run_once()
+
+    assert (harness.watch_dir / "111.tcx").read_bytes() == b"<TrainingCenterDatabase/>"
+    assert result.delivered == 1
+    assert client.fallbacks_downloaded == []
+    entry = harness.ledger.entry("111")
+    assert entry is not None
+    assert entry.files == ("111.tcx",)
 
 
 def test_an_activity_without_an_activity_file_in_its_original_falls_back_to_tcx(tmp_path: Path) -> None:

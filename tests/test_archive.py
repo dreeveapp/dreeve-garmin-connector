@@ -31,6 +31,25 @@ def test_an_archive_without_an_activity_file_comes_back_empty() -> None:
     assert extract_activity_files((FIXTURES / "activity-no-activity-file.zip").read_bytes(), ACTIVITY_ID) == ()
 
 
+def test_it_extracts_the_tcx_from_an_archive_without_a_fit_file() -> None:
+    # The archive holds `12345678901.TCX` next to a `.gpx`: the TCX wins and its suffix comes out lowercase.
+    files = extract_activity_files((FIXTURES / "activity-tcx.zip").read_bytes(), ACTIVITY_ID)
+
+    assert files == (ActivityFile(name=f"{ACTIVITY_ID}.tcx", contents=b"<TrainingCenterDatabase/>"),)
+
+
+def test_it_extracts_the_gpx_from_an_archive_without_a_fit_or_tcx_file() -> None:
+    files = extract_activity_files((FIXTURES / "activity-gpx.zip").read_bytes(), ACTIVITY_ID)
+
+    assert files == (ActivityFile(name=f"{ACTIVITY_ID}.gpx", contents=b"<gpx/>"),)
+
+
+def test_it_prefers_the_fit_file_over_a_tcx() -> None:
+    files = extract_activity_files((FIXTURES / "activity-fit-and-tcx.zip").read_bytes(), ACTIVITY_ID)
+
+    assert files == (ActivityFile(name=f"{ACTIVITY_ID}.fit", contents=b".FIT preferred"),)
+
+
 def test_it_recognises_a_fit_file_whatever_the_case_and_ignores_everything_else() -> None:
     files = extract_activity_files((FIXTURES / "activity-mixed-entries.zip").read_bytes(), ACTIVITY_ID)
 
