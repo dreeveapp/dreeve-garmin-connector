@@ -62,12 +62,11 @@ RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    GARMINTOKENS=/tokens \
     WATCH_DIR=/watch \
     STATE_DIR=/state \
     HTTP_ADDR=0.0.0.0:8080
 
-RUN mkdir -p /watch /state /tokens
+RUN mkdir -p /watch /state
 
 EXPOSE 8080
 
