@@ -7,9 +7,7 @@ license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 authors = [{ name = "Robin Ingelbrecht", email = "ingebrechtrobin@gmail.com" }]
 dynamic = ["version"]
-dependencies = [
-    "garminconnect>=0.3.0",
-]
+dependencies = []
 
 [project.scripts]
 dreeve-garmin-connector = "dreeve_garmin_connector.cli:main"
@@ -70,11 +68,6 @@ python_version = "3.12"
 strict = true
 warn_unreachable = true
 files = ["src", "tests"]
-
-[[tool.mypy.overrides]]
-# The unofficial Garmin library ships no type information.
-module = ["garminconnect.*", "garth.*"]
-ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

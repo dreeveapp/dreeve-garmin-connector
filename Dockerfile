@@ -1,8 +1,5 @@
 # syntax=docker/dockerfile:1
 
-# Slim, not Alpine, and deliberately: curl_cffi is compiled, and glibc/manylinux wheels are
-# guaranteed where musllinux ones are not. On Alpine this risks building a TLS-impersonation
-# library from source on every architecture.
 ARG PYTHON_IMAGE=python:3.13-slim
 # Covers linux/amd64 and linux/arm64, which is what is released. It publishes no linux/arm/v7;
 # if that is ever wanted, install uv from PyPI instead — its wheels do cover armv7l.
