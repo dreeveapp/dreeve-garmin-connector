@@ -19,10 +19,9 @@ from datetime import UTC, datetime
 from typing import Protocol
 
 from dreeve_garmin_connector.archive import ActivityFile, InvalidArchive, extract_activity_files
-from dreeve_garmin_connector.config import Config, FallbackFormat
+from dreeve_garmin_connector.config import Config
 from dreeve_garmin_connector.delivery import DeliveryOutcome, UndeliverableFile, WatchFolder
 from dreeve_garmin_connector.garmin import (
-    ActivityNotFound,
     AuthenticationFailed,
     ConnectionFailed,
     GarminClient,
@@ -251,32 +250,12 @@ class Sync:
 
     def _files_for(self, entry: LedgerEntry) -> tuple[ActivityFile, ...]:
         try:
-            files = extract_activity_files(self._client.download_original(entry.activity_id), entry.activity_id)
-        except ActivityNotFound:
-            # Deleted in Garmin since it was listed. No format will produce a file for it.
-            return ()
-        except NoActivityFile:
-            files = ()
-
-        if files:
-            return files
-
-        return self._fallback_for(entry)
-
-    def _fallback_for(self, entry: LedgerEntry) -> tuple[ActivityFile, ...]:
-        """Manually entered and some indoor activities have no FIT, but Dreeve imports TCX and GPX too."""
-        fallback = self._config.fallback_format
-        if fallback is FallbackFormat.NONE:
-            return ()
-
-        logger.info("No FIT for activity %s; asking for %s instead", entry.activity_id, fallback.value)
-        self._pause()
-        try:
-            contents = self._client.download_fallback(entry.activity_id, fallback)
+            return extract_activity_files(
+                archive=self._client.download_original(entry.activity_id),
+                activity_id=entry.activity_id,
+            )
         except NoActivityFile:
             return ()
-
-        return (ActivityFile(name=f"{entry.activity_id}.{fallback.value}", contents=contents),)
 
     def _pause(self) -> None:
         """Space out requests. Garmin is far more forgiving of a slow client than a busy one."""

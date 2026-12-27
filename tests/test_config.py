@@ -6,7 +6,6 @@ import pytest
 from dreeve_garmin_connector.config import (
     Config,
     ConflictPolicy,
-    FallbackFormat,
     InvalidConfiguration,
     LogFormat,
 )
@@ -31,7 +30,6 @@ def test_it_applies_the_documented_defaults() -> None:
     assert config.max_downloads_per_cycle == 25
     assert config.download_delay_seconds == 2.0
     assert config.activity_types == ()
-    assert config.fallback_format is FallbackFormat.TCX
     assert config.on_conflict is ConflictPolicy.SKIP
     assert config.max_attempts == 5
     assert config.max_backoff_seconds == 21600
@@ -59,7 +57,6 @@ def test_it_reads_every_variable_from_the_environment() -> None:
             "MAX_DOWNLOADS_PER_CYCLE": "5",
             "DOWNLOAD_DELAY_SECONDS": "0.5",
             "ACTIVITY_TYPES": "cycling,running",
-            "FALLBACK_FORMAT": "gpx",
             "ON_CONFLICT": "overwrite",
             "MAX_ATTEMPTS": "3",
             "MAX_BACKOFF_SECONDS": "600",
@@ -85,7 +82,6 @@ def test_it_reads_every_variable_from_the_environment() -> None:
     assert config.max_downloads_per_cycle == 5
     assert config.download_delay_seconds == 0.5
     assert config.activity_types == ("cycling", "running")
-    assert config.fallback_format is FallbackFormat.GPX
     assert config.on_conflict is ConflictPolicy.OVERWRITE
     assert config.max_attempts == 3
     assert config.max_backoff_seconds == 600
@@ -161,7 +157,7 @@ def test_it_rejects_password_login_without_a_password() -> None:
 
 def test_it_reports_every_problem_at_once() -> None:
     with pytest.raises(InvalidConfiguration) as raised:
-        Config.from_env({"POLL_INTERVAL": "nope", "FALLBACK_FORMAT": "fit", "HTTP_ADDR": "8080"})
+        Config.from_env({"POLL_INTERVAL": "nope", "ON_CONFLICT": "merge", "HTTP_ADDR": "8080"})
 
     assert len(raised.value.errors) == 4
     assert "Invalid configuration:" in str(raised.value)
@@ -179,7 +175,6 @@ def test_it_reports_every_problem_at_once() -> None:
         ("DOWNLOAD_DELAY_SECONDS", "soon", "DOWNLOAD_DELAY_SECONDS must be a number, got 'soon'."),
         ("MAX_ATTEMPTS", "0", "MAX_ATTEMPTS must be 1 or higher, got 0."),
         ("MAX_CYCLES", "-1", "MAX_CYCLES must be 0 or higher, got -1."),
-        ("FALLBACK_FORMAT", "fit", "FALLBACK_FORMAT must be one of tcx|gpx|none, got 'fit'."),
         ("ON_CONFLICT", "merge", "ON_CONFLICT must be one of skip|overwrite, got 'merge'."),
         ("LOG_FORMAT", "xml", "LOG_FORMAT must be one of text|json, got 'xml'."),
         ("LOG_LEVEL", "chatty", "LOG_LEVEL must be one of debug|info|warning|error|critical, got 'chatty'."),
