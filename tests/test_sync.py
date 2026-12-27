@@ -49,7 +49,6 @@ class Harness:
 def harness_for(tmp_path: Path, client: FakeGarminClient, **env: str) -> Harness:
     config = Config.from_env(
         {
-            "GARMIN_EMAIL": "rider@example.com",
             "GARMIN_API_KEY": "an-api-key",
             "WATCH_DIR": str(tmp_path / "watch"),
             "STATE_DIR": str(tmp_path / "state"),
@@ -220,9 +219,9 @@ def test_being_rate_limited_while_listing_ends_the_cycle_before_any_download(tmp
     assert client.downloaded == []
 
 
-def test_a_rejected_session_stops_the_cycle(tmp_path: Path) -> None:
+def test_a_rejected_key_stops_the_cycle(tmp_path: Path) -> None:
     client = FakeGarminClient(activities=(RIDE, RUN), archives={"111": ARCHIVE, "222": ARCHIVE})
-    client.fail_download_with("111", AuthenticationFailed("session rejected"))
+    client.fail_download_with("111", AuthenticationFailed("key rejected"))
     harness = harness_for(tmp_path, client)
 
     with pytest.raises(AuthenticationFailed):
@@ -496,9 +495,7 @@ def test_the_command_line_reports_a_cycle_it_could_not_run(
 
 def _environment(tmp_path: Path) -> dict[str, str]:
     return {
-        "GARMIN_EMAIL": "rider@example.com",
         "GARMIN_API_KEY": "an-api-key",
-        "GARMINTOKENS": str(tmp_path / "tokens"),
         "WATCH_DIR": str(tmp_path / "watch"),
         "STATE_DIR": str(tmp_path / "state"),
         "SINCE": "-7d",

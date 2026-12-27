@@ -18,8 +18,6 @@ up:
 logs:
 	@make dc cmd="logs -f garmin-connector"
 
-login:
-	@make dc cmd="run --rm garmin-connector login"
 
 status:
 	@make dc cmd="exec garmin-connector dreeve-garmin-connector status"

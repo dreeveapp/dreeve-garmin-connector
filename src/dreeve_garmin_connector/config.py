@@ -56,11 +56,7 @@ class Since:
 
 @dataclass(frozen=True)
 class Config:
-    garmin_email: str
     garmin_api_key: str
-    garmin_password: str | None
-    garmin_is_cn: bool
-    garmin_tokens: Path
     watch_dir: Path
     state_dir: Path
     since: Since | None
@@ -73,7 +69,6 @@ class Config:
     on_conflict: ConflictPolicy
     max_attempts: int
     max_backoff_seconds: int
-    allow_password_login: bool
     http_addr: str | None
     max_cycles: int
     log_level: str
@@ -84,19 +79,8 @@ class Config:
     def from_env(cls, env: Mapping[str, str]) -> "Config":
         reader = _EnvReader(env)
 
-        password = reader.optional_secret("GARMIN_PASSWORD")
-        allow_password_login = reader.flag("ALLOW_PASSWORD_LOGIN", default=False)
-        if allow_password_login and password is None:
-            reader.errors.append(
-                "ALLOW_PASSWORD_LOGIN is enabled but GARMIN_PASSWORD (or GARMIN_PASSWORD_FILE) is not set."
-            )
-
         config = cls(
-            garmin_email=reader.required_secret("GARMIN_EMAIL"),
             garmin_api_key=reader.required_secret("GARMIN_API_KEY"),
-            garmin_password=password,
-            garmin_is_cn=reader.flag("GARMIN_IS_CN", default=False),
-            garmin_tokens=reader.path("GARMINTOKENS", default="/tokens"),
             watch_dir=reader.path("WATCH_DIR", default="/watch"),
             state_dir=reader.path("STATE_DIR", default="/state"),
             since=reader.since("SINCE"),
@@ -109,7 +93,6 @@ class Config:
             on_conflict=reader.choice("ON_CONFLICT", ConflictPolicy, default=ConflictPolicy.SKIP),
             max_attempts=reader.integer("MAX_ATTEMPTS", default=5, minimum=1),
             max_backoff_seconds=reader.integer("MAX_BACKOFF_SECONDS", default=21600, minimum=0),
-            allow_password_login=allow_password_login,
             http_addr=reader.http_addr("HTTP_ADDR", default="0.0.0.0:8080"),
             max_cycles=reader.integer("MAX_CYCLES", default=0, minimum=0),
             log_level=reader.log_level("LOG_LEVEL", default="info"),
@@ -131,12 +114,6 @@ class _EnvReader:
         self.errors: list[str] = []
 
     def required_secret(self, key: str) -> str:
-        return self._secret(key, required=True) or ""
-
-    def optional_secret(self, key: str) -> str | None:
-        return self._secret(key, required=False)
-
-    def _secret(self, key: str, *, required: bool) -> str | None:
         """Supports the `_FILE` convention so credentials can come from a Docker secret."""
         file_key = f"{key}_FILE"
         inline = self._env.get(key, "").strip()
@@ -144,24 +121,22 @@ class _EnvReader:
 
         if inline and secret_file:
             self.errors.append(f"{key} and {file_key} are both set; use one or the other.")
-            return None
+            return ""
 
         if secret_file:
             try:
-                # A file written by `echo` ends in a newline, which would end up in the login payload.
+                # A file written by `echo` ends in a newline, which would end up in the Authorization header.
                 contents = Path(secret_file).read_text(encoding="utf-8").strip()
             except OSError as exception:
                 self.errors.append(f"{file_key} points at '{secret_file}', which could not be read: {exception}.")
-                return None
+                return ""
             if not contents:
                 self.errors.append(f"{file_key} points at '{secret_file}', which is empty.")
-                return None
+                return ""
             return contents
 
         if not inline:
-            if required:
-                self.errors.append(f"{key} is required. Set it, or point {file_key} at a file containing it.")
-            return None
+            self.errors.append(f"{key} is required. Set it, or point {file_key} at a file containing it.")
 
         return inline
 
