@@ -2,9 +2,9 @@
 
 Three things make this more than a `while True`. The wait is jittered, so every deployment of this
 image does not hit Garmin on the same second of the hour. A rate limit backs the interval off
-exponentially instead of retrying into the wall. And a session Garmin has *rejected* is never
+exponentially instead of retrying into the wall. And an API key Garmin has *rejected* is never
 retried at all — the container stays up, reports unhealthy and waits for a human, because hammering
-a rejecting login endpoint is what turns a bad hour into a blocked account.
+an endpoint that is saying no is what turns a bad hour into a blocked account.
 """
 
 import logging
@@ -16,13 +16,17 @@ from pathlib import Path
 from types import FrameType
 from typing import Any
 
-from dreeve_garmin_connector.auth import AuthenticationRequired
 from dreeve_garmin_connector.config import Config
 from dreeve_garmin_connector.delivery import UndeliverableFile
 from dreeve_garmin_connector.garmin import AuthenticationFailed, GarminError, RateLimited
 from dreeve_garmin_connector.ledger import CorruptLedger
 from dreeve_garmin_connector.status import HEARTBEAT_FILENAME, Status
 from dreeve_garmin_connector.sync import Clock, Sync
+
+NEW_KEY_INSTRUCTION = (
+    "Create a new key at https://connect.garmin.com/app/settings/personalApiToken, "
+    "update GARMIN_API_KEY and recreate the container."
+)
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +49,7 @@ class SyncLoop:
         # instead of an hour later.
         self._sleep = sleep or self._stop.wait
         self._sync: Sync | None = None
-        self._session_rejected = False
+        self._key_rejected = False
         self._backoff_seconds = 0.0
 
     def request_stop(self, signum: int | None = None, frame: FrameType | None = None) -> None:  # noqa: ARG002
@@ -94,10 +98,8 @@ class SyncLoop:
             self._back_off()
             logger.warning("Garmin is rate-limiting us; backing off for %d seconds", round(self._backoff_seconds))
             self._status.rate_limited(self._backoff_seconds, str(exception))
-        except AuthenticationRequired as exception:
-            self._no_session(exception)
         except AuthenticationFailed as exception:
-            self._session_was_rejected(exception)
+            self._reject_key(exception)
         except (GarminError, CorruptLedger, UndeliverableFile, OSError) as exception:
             logger.error("Cycle failed: %s", exception)
             self._status.cycle_failed(str(exception))
@@ -108,43 +110,30 @@ class SyncLoop:
             logger.info("Cycle finished: %s", result)
 
     def _resolve_sync(self) -> Sync | None:
-        """Built once and kept: rebuilding it would resume the session again on every cycle."""
+        """Built once and kept: rebuilding it would ask for a new token on every cycle."""
         if self._sync is not None:
             return self._sync
 
-        if self._session_rejected:
+        if self._key_rejected:
             return None
 
         try:
             # The cycle asks this between activities, so a SIGTERM lands within one file.
             self._sync = self._sync_factory(self._stop.is_set)
-        except AuthenticationRequired as exception:
-            # No session to resume, and no request was made looking for one. Cheap to try again
-            # next cycle, which is how a `login` run while we wait is picked up without a restart.
-            self._no_session(exception)
-        except AuthenticationFailed as exception:
-            self._session_was_rejected(exception)
-        except RateLimited as exception:
-            self._back_off()
-            self._status.rate_limited(self._backoff_seconds, str(exception))
         except (GarminError, CorruptLedger, UndeliverableFile, OSError) as exception:
             logger.error("Could not start a sync: %s", exception)
             self._status.cycle_failed(str(exception))
 
         return self._sync
 
-    def _no_session(self, exception: Exception) -> None:
-        logger.warning("%s", exception)
-        self._status.authentication_failed(str(exception))
-        self._sync = None
-
-    def _session_was_rejected(self, exception: Exception) -> None:
+    def _reject_key(self, exception: Exception) -> None:
         # Deliberately terminal for the life of the process. Whatever we have, Garmin does not want
         # it, and asking again every hour is a retry storm against an endpoint that is saying no.
-        self._session_rejected = True
+        self._key_rejected = True
         self._sync = None
-        self._status.authentication_failed(str(exception))
-        logger.error("Garmin rejected the session, and this connector will not try again: %s", exception)
+        message = f"{exception}. {NEW_KEY_INSTRUCTION}"
+        self._status.authentication_failed(message)
+        logger.error("This connector will not try again until it is restarted: %s", message)
 
     def _back_off(self) -> None:
         doubled = self._backoff_seconds * 2 if self._backoff_seconds else self._config.poll_interval * 2

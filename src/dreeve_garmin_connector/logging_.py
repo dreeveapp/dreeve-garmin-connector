@@ -1,8 +1,8 @@
 """Logging setup and secret redaction.
 
 Redaction is deliberately a single choke point rather than something call sites remember to do:
-the credentials and the Garmin session tokens both flow through library code we do not control,
-and a token pasted into a stack trace is a real leak.
+the API key and the Garmin token both end up in request headers,
+and either one pasted into a stack trace is a real leak.
 """
 
 import json
@@ -22,7 +22,7 @@ MINIMUM_SECRET_LENGTH = 4
 
 
 class Secrets:
-    """The values that must never reach a log line. Mutable, because the session tokens only exist after login."""
+    """The values that must never reach a log line. Mutable, because the token only exists once fetched."""
 
     def __init__(self, values: Iterable[str | None] = ()) -> None:
         self._values: set[str] = set()

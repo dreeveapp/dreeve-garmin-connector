@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from dreeve_garmin_connector.auth import NO_SESSION_INSTRUCTION, AuthenticationRequired
 from dreeve_garmin_connector.cli import EXIT_FAILED, EXIT_OK, healthcheck, main, status
 from dreeve_garmin_connector.config import Config
 from dreeve_garmin_connector.delivery import WatchFolder
@@ -43,7 +42,6 @@ class SyncStub(Sync):
 def config_for(tmp_path: Path, **env: str) -> Config:
     return Config.from_env(
         {
-            "GARMIN_EMAIL": "rider@example.com",
             "GARMIN_API_KEY": "an-api-key",
             "WATCH_DIR": str(tmp_path / "watch"),
             "STATE_DIR": str(tmp_path / "state"),
@@ -141,58 +139,26 @@ def test_a_finished_cycle_clears_the_backoff(tmp_path: Path) -> None:
     assert loop.next_delay() == 3600
 
 
-def test_a_missing_session_is_reported_and_tried_again_next_cycle(tmp_path: Path) -> None:
+def test_a_rejected_key_is_never_tried_again(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     config = config_for(tmp_path, MAX_CYCLES="3")
-    attempts: list[int] = []
-
-    def factory(_should_stop: Callable[[], bool]) -> Sync:
-        attempts.append(1)
-        raise AuthenticationRequired(NO_SESSION_INSTRUCTION)
-
-    status = Status(config.poll_interval, NOW)
-    loop = SyncLoop(config, factory, status, FakeClock(NOW), sleep=lambda _seconds: None)
-
-    loop.run()
-
-    # Looking for a token store costs nothing, so a `login` run while we wait is picked up without a restart.
-    assert len(attempts) == 3
-    assert status.is_healthy(NOW) is False
-    assert "connector login" in status.to_dict(NOW)["authentication"]
-
-
-def test_a_rejected_session_is_never_tried_again(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    config = config_for(tmp_path, MAX_CYCLES="3")
-    attempts: list[int] = []
-
-    def factory(_should_stop: Callable[[], bool]) -> Sync:
-        attempts.append(1)
-        raise AuthenticationFailed("Garmin rejected the session")
-
-    status = Status(config.poll_interval, NOW)
-    loop = SyncLoop(config, factory, status, FakeClock(NOW), sleep=lambda _seconds: None)
+    sync = SyncStub(
+        config,
+        Ledger.load(config.state_dir / LEDGER_FILENAME),
+        [AuthenticationFailed("Garmin rejected the API key")],
+    )
+    loop, status, _ = loop_for(config, sync)
 
     with caplog.at_level(logging.ERROR):
         loop.run()
 
     # Asking a rejecting endpoint again every hour is the retry storm that gets accounts blocked.
-    assert len(attempts) == 1
-    assert status.is_healthy(NOW) is False
-    assert "will not try again" in caplog.text
-
-
-def test_a_session_rejected_mid_cycle_is_not_resumed_either(tmp_path: Path) -> None:
-    config = config_for(tmp_path, MAX_CYCLES="3")
-    sync = SyncStub(
-        config,
-        Ledger.load(config.state_dir / LEDGER_FILENAME),
-        [AuthenticationFailed("Garmin rejected the session")],
-    )
-    loop, status, _ = loop_for(config, sync)
-
-    loop.run()
-
     assert sync.cycles == 1
     assert status.is_healthy(NOW) is False
+    authentication = status.to_dict(NOW)["authentication"]
+    assert "https://connect.garmin.com/app/settings/personalApiToken" in authentication
+    assert "update GARMIN_API_KEY and recreate the container" in authentication
+    assert "will not try again" in caplog.text
+    assert authentication in caplog.text
 
 
 def test_an_ordinary_failure_does_not_end_the_daemon(tmp_path: Path) -> None:
@@ -316,7 +282,6 @@ def test_the_status_command_says_when_there_is_nothing_to_ask(
     monkeypatch.setattr(
         "os.environ",
         {
-            "GARMIN_EMAIL": "rider@example.com",
             "GARMIN_API_KEY": "an-api-key",
             "STATE_DIR": str(tmp_path / "state"),
             "SINCE": "-7d",
@@ -328,6 +293,22 @@ def test_the_status_command_says_when_there_is_nothing_to_ask(
     assert "HTTP_ADDR is off" in capsys.readouterr().err
 
 
+def test_the_command_line_refuses_an_unusable_environment(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("os.environ", {})
+
+    assert main(["run"]) == EXIT_FAILED
+    assert "GARMIN_API_KEY is required" in capsys.readouterr().err
+
+
+def test_the_module_can_be_run_with_python_dash_m() -> None:
+    # `python -m dreeve_garmin_connector` is the other way in; an import error here is fatal.
+    import dreeve_garmin_connector.__main__ as entry_point
+
+    assert entry_point.main is main
+
+
 def test_the_daemon_refuses_to_start_without_a_usable_watch_folder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -336,7 +317,6 @@ def test_the_daemon_refuses_to_start_without_a_usable_watch_folder(
     monkeypatch.setattr(
         "os.environ",
         {
-            "GARMIN_EMAIL": "rider@example.com",
             "GARMIN_API_KEY": "an-api-key",
             "WATCH_DIR": str(watch_dir),
             "STATE_DIR": str(tmp_path / "state"),
@@ -357,7 +337,6 @@ def test_the_daemon_serves_status_while_it_runs(tmp_path: Path, monkeypatch: pyt
     monkeypatch.setattr(
         "os.environ",
         {
-            "GARMIN_EMAIL": "rider@example.com",
             "GARMIN_API_KEY": "an-api-key",
             "WATCH_DIR": str(tmp_path / "watch"),
             "STATE_DIR": str(tmp_path / "state"),
@@ -416,36 +395,6 @@ def test_a_stop_asked_for_during_a_cycle_ends_the_loop_without_waiting(tmp_path:
     assert sleeps == []
 
 
-def test_a_session_that_goes_missing_mid_cycle_is_reported(tmp_path: Path) -> None:
-    config = config_for(tmp_path, MAX_CYCLES="1")
-    sync = SyncStub(
-        config,
-        Ledger.load(config.state_dir / LEDGER_FILENAME),
-        [AuthenticationRequired(NO_SESSION_INSTRUCTION)],
-    )
-    loop, status, _ = loop_for(config, sync)
-
-    loop.run()
-
-    assert status.is_healthy(NOW) is False
-    assert "connector login" in status.to_dict(NOW)["authentication"]
-
-
-def test_a_rate_limit_while_resuming_backs_off_like_any_other(tmp_path: Path) -> None:
-    config = config_for(tmp_path, POLL_INTERVAL="600", MAX_CYCLES="1")
-
-    def factory(_should_stop: Callable[[], bool]) -> Sync:
-        raise RateLimited("429 on login")
-
-    status = Status(config.poll_interval, NOW)
-    loop = SyncLoop(config, factory, status, FakeClock(NOW), sleep=lambda _seconds: None)
-
-    loop.run()
-
-    assert status.to_dict(NOW)["backoffSeconds"] == 1200
-    assert loop.next_delay() == 1200
-
-
 def test_a_connector_that_cannot_start_a_sync_says_so_and_carries_on(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -480,7 +429,7 @@ def test_the_healthcheck_fails_against_a_connector_that_says_it_is_unhealthy(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     status = Status(3600, datetime.now(UTC))
-    status.authentication_failed("No valid Garmin session")
+    status.authentication_failed("Garmin rejected the API key")
     server = StatusServer("127.0.0.1:0", status, SystemClock())
     server.start()
     try:
@@ -524,7 +473,6 @@ def test_the_daemon_runs_with_the_status_endpoint_turned_off(tmp_path: Path, mon
     monkeypatch.setattr(
         "os.environ",
         {
-            "GARMIN_EMAIL": "rider@example.com",
             "GARMIN_API_KEY": "an-api-key",
             "WATCH_DIR": str(tmp_path / "watch"),
             "STATE_DIR": str(tmp_path / "state"),

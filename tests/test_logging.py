@@ -59,12 +59,12 @@ def test_it_redacts_a_secret_from_a_traceback(capsys: pytest.CaptureFixture[str]
 
 
 def test_it_redacts_a_secret_registered_after_logging_was_configured(capsys: pytest.CaptureFixture[str]) -> None:
-    # Session tokens only exist after login, long after logging is set up.
+    # The token only exists once fetched, long after logging is set up.
     secrets = Secrets([PASSWORD])
     configure_logging("info", LogFormat.TEXT, secrets)
     secrets.add(TOKEN)
 
-    logging.getLogger("test").info("resumed session %s", TOKEN)
+    logging.getLogger("test").info("fetched token %s", TOKEN)
 
     assert TOKEN not in capsys.readouterr().err
 

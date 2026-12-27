@@ -1,6 +1,6 @@
 """What the container says about itself, over HTTP and to Docker's healthcheck.
 
-A dead token store is by far the likeliest real failure here, and it is silent: the container keeps
+A rejected API key is by far the likeliest real failure here, and it is silent: the container keeps
 running, the logs go quiet, and nothing arrives in the watch folder. So authentication state is
 reported first-class rather than left in a log line nobody reads.
 """

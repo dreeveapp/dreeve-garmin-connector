@@ -51,15 +51,15 @@ def test_broken_authentication_is_unhealthy_immediately() -> None:
     status = Status(POLL_INTERVAL, NOW)
     status.cycle_succeeded(A_CYCLE, COUNTS, NOW)
 
-    status.authentication_failed("No valid Garmin session")
+    status.authentication_failed("Garmin rejected the API key")
 
     assert status.is_healthy(NOW) is False
-    assert status.to_dict(NOW)["authentication"] == "No valid Garmin session"
+    assert status.to_dict(NOW)["authentication"] == "Garmin rejected the API key"
 
 
 def test_a_finished_cycle_clears_an_earlier_authentication_problem() -> None:
     status = Status(POLL_INTERVAL, NOW)
-    status.authentication_failed("No valid Garmin session")
+    status.authentication_failed("Garmin rejected the API key")
 
     status.cycle_succeeded(A_CYCLE, COUNTS, NOW)
 
@@ -144,7 +144,7 @@ def test_healthz_answers_200_while_all_is_well(served: tuple[StatusServer, Statu
 
 def test_healthz_answers_503_when_authentication_is_broken(served: tuple[StatusServer, Status]) -> None:
     server, status = served
-    status.authentication_failed("No valid Garmin session")
+    status.authentication_failed("Garmin rejected the API key")
 
     with pytest.raises(urllib.error.HTTPError) as raised:
         urllib.request.urlopen(f"http://127.0.0.1:{server.port}/healthz", timeout=5)
@@ -181,7 +181,6 @@ def test_stopping_a_server_that_never_started_is_harmless() -> None:
 def test_the_status_endpoint_can_be_turned_off(tmp_path: Path) -> None:
     config = Config.from_env(
         {
-            "GARMIN_EMAIL": "rider@example.com",
             "GARMIN_API_KEY": "an-api-key",
             "HTTP_ADDR": "off",
             "STATE_DIR": str(tmp_path),
