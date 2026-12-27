@@ -13,13 +13,26 @@ what `resume()` does.
 import json
 import logging
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Protocol
 
-from garminconnect import Garmin
+from garminconnect import (
+    Garmin,
+    GarminConnectAuthenticationError,
+    GarminConnectConnectionError,
+    GarminConnectInvalidFileFormatError,
+    GarminConnectNotFoundError,
+    GarminConnectTooManyRequestsError,
+)
 
 from dreeve_garmin_connector.config import Config, InvalidConfiguration
-from dreeve_garmin_connector.garmin import AuthenticationFailed, GarminApi, translated_errors
+from dreeve_garmin_connector.garmin import (
+    AuthenticationFailed,
+    ConnectionFailed,
+    NoActivityFile,
+    RateLimited,
+)
 from dreeve_garmin_connector.logging_ import Secrets
 
 LOGIN_COMMAND = "docker compose run --rm garmin-connector login"
@@ -35,8 +48,8 @@ class AuthenticationRequired(AuthenticationFailed):
     """There is nothing to resume and nothing we are allowed to try. A human has to run the login command."""
 
 
-class GarminSession(GarminApi, Protocol):
-    """A logged-in `garminconnect.Garmin`: the API surface plus the call that gets us there."""
+class GarminSession(Protocol):
+    """The sliver of `garminconnect.Garmin` it takes to log in."""
 
     def login(self, tokenstore: str | None = ...) -> Any: ...
 
@@ -112,6 +125,24 @@ class Authenticator:
         """A session token grants account access; it must never reach a log line, wherever it turns up."""
         for value in _token_values(self._config.garmin_tokens):
             self._secrets.add(value)
+
+
+@contextmanager
+def translated_errors(what: str) -> Iterator[None]:
+    try:
+        yield
+    except GarminConnectTooManyRequestsError as exception:
+        raise RateLimited(f"Garmin rate-limited {what}: {exception}") from exception
+    except GarminConnectAuthenticationError as exception:
+        raise AuthenticationFailed(f"Garmin rejected the session while {what}: {exception}") from exception
+    # Before the connection clause on purpose: the library derives "not found" from "connection
+    # failed", so the wider clause would otherwise turn a deleted activity into an endless retry.
+    except GarminConnectNotFoundError as exception:
+        raise NoActivityFile(f"Garmin no longer knows about this activity while {what}: {exception}") from exception
+    except GarminConnectConnectionError as exception:
+        raise ConnectionFailed(f"Could not reach Garmin while {what}: {exception}") from exception
+    except GarminConnectInvalidFileFormatError as exception:
+        raise NoActivityFile(f"Garmin has no file for this activity while {what}: {exception}") from exception
 
 
 def _token_values(tokens: Path) -> Iterator[str]:

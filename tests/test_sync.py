@@ -1,11 +1,11 @@
 import json
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from dreeve_garmin_connector.auth import NO_SESSION_INSTRUCTION, AuthenticationRequired
 from dreeve_garmin_connector.cli import EXIT_FAILED, EXIT_OK, main
 from dreeve_garmin_connector.config import Config
 from dreeve_garmin_connector.delivery import UndeliverableFile, WatchFolder
@@ -17,9 +17,9 @@ from dreeve_garmin_connector.garmin import (
     RateLimited,
 )
 from dreeve_garmin_connector.ledger import LEDGER_FILENAME, ActivityStatus, Ledger
-from dreeve_garmin_connector.logging_ import Secrets
+from dreeve_garmin_connector.logging_ import REDACTED, Secrets
 from dreeve_garmin_connector.sync import Sync, SystemClock
-from tests.stubs import FakeClock, FakeGarminClient, StubGarminSession
+from tests.stubs import FakeClock, FakeGarminClient, StubGarminApi
 
 FIXTURES = Path(__file__).parent / "fixtures"
 LISTING = json.loads((FIXTURES / "garmin-activities.json").read_text(encoding="utf-8"))
@@ -50,6 +50,7 @@ def harness_for(tmp_path: Path, client: FakeGarminClient, **env: str) -> Harness
     config = Config.from_env(
         {
             "GARMIN_EMAIL": "rider@example.com",
+            "GARMIN_API_KEY": "an-api-key",
             "WATCH_DIR": str(tmp_path / "watch"),
             "STATE_DIR": str(tmp_path / "state"),
             "SINCE": "2026-07-01",
@@ -473,7 +474,7 @@ def test_the_system_clock_reports_an_aware_time_in_utc() -> None:
 
 def test_the_command_line_runs_a_single_cycle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("os.environ", _environment(tmp_path))
-    monkeypatch.setattr("dreeve_garmin_connector.cli.Authenticator", _AuthenticatorThatResumes)
+    monkeypatch.setattr("dreeve_garmin_connector.cli.GarminPersonalApi", _ApiThatAnswers)
 
     assert main(["sync-once", "--dry-run"]) == EXIT_OK
     # --dry-run reaches all the way down: nothing is written, not even the ledger.
@@ -484,16 +485,19 @@ def test_the_command_line_reports_a_cycle_it_could_not_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr("os.environ", _environment(tmp_path))
-    monkeypatch.setattr("dreeve_garmin_connector.cli.Authenticator", _AuthenticatorThatCannotResume)
+    monkeypatch.setattr("dreeve_garmin_connector.cli.GarminPersonalApi", _ApiThatRejectsTheKey)
 
     # capsys rather than caplog: configure_logging installs the only handler this process has.
     assert main(["sync-once"]) == EXIT_FAILED
-    assert "connector login" in capsys.readouterr().err
+    errors = capsys.readouterr().err
+    assert f"Garmin rejected the API key {REDACTED}" in errors
+    assert "an-api-key" not in errors
 
 
 def _environment(tmp_path: Path) -> dict[str, str]:
     return {
         "GARMIN_EMAIL": "rider@example.com",
+        "GARMIN_API_KEY": "an-api-key",
         "GARMINTOKENS": str(tmp_path / "tokens"),
         "WATCH_DIR": str(tmp_path / "watch"),
         "STATE_DIR": str(tmp_path / "state"),
@@ -501,22 +505,19 @@ def _environment(tmp_path: Path) -> dict[str, str]:
     }
 
 
-class _AuthenticatorThatResumes:
-    def __init__(self, config: Config, secrets: Secrets) -> None:
-        self._config = config
-        self._secrets = secrets
-
-    def resume(self) -> StubGarminSession:
-        return StubGarminSession(activities=LISTING)
+class _ApiThatAnswers(StubGarminApi):
+    def __init__(self, api_key: str, secrets: Secrets) -> None:  # noqa: ARG002 - the real client's signature
+        super().__init__(activities=LISTING)
 
 
-class _AuthenticatorThatCannotResume:
-    def __init__(self, config: Config, secrets: Secrets) -> None:
-        self._config = config
-        self._secrets = secrets
+class _ApiThatRejectsTheKey(StubGarminApi):
+    def __init__(self, api_key: str, secrets: Secrets) -> None:  # noqa: ARG002 - the real client's signature
+        super().__init__()
+        self._api_key = api_key
 
-    def resume(self) -> StubGarminSession:
-        raise AuthenticationRequired(NO_SESSION_INSTRUCTION)
+    def search_activities(self, start_date: date, end_date: date) -> list[dict[str, Any]]:  # noqa: ARG002
+        # The key is in the message on purpose: the command line has to keep it out of the log.
+        raise AuthenticationFailed(f"Garmin rejected the API key {self._api_key}")
 
 
 def test_only_the_configured_activity_types_are_asked_for(tmp_path: Path) -> None:

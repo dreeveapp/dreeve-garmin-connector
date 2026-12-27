@@ -17,6 +17,7 @@ from dreeve_garmin_connector.auth import Authenticator
 from dreeve_garmin_connector.config import Config, InvalidConfiguration
 from dreeve_garmin_connector.delivery import WatchFolder, WatchFolderUnusable
 from dreeve_garmin_connector.garmin import GarminConnectClient, GarminError
+from dreeve_garmin_connector.garmin_api import GarminPersonalApi
 from dreeve_garmin_connector.ledger import LEDGER_FILENAME, CorruptLedger, Ledger
 from dreeve_garmin_connector.logging_ import Secrets, configure_logging
 from dreeve_garmin_connector.loop import SyncLoop, heartbeat_path
@@ -62,7 +63,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if getattr(arguments, "dry_run", False):
         config = replace(config, dry_run=True)
 
-    secrets = Secrets([config.garmin_email, config.garmin_password])
+    secrets = Secrets([config.garmin_email, config.garmin_password, config.garmin_api_key])
     configure_logging(config.log_level, config.log_format, secrets)
 
     # argparse has already rejected anything that is not a registered command.
@@ -190,12 +191,15 @@ def build_sync(config: Config, secrets: Secrets, should_stop: Callable[[], bool]
     watch_folder = WatchFolder(config.watch_dir, config.on_conflict)
     watch_folder.prepare()
 
-    session = Authenticator(config, secrets).resume()
+    api = GarminPersonalApi(
+        api_key=config.garmin_api_key,
+        secrets=secrets,
+    )
 
     return Sync(
         config=config,
         ledger=Ledger.load(config.state_dir / LEDGER_FILENAME),
-        client=GarminConnectClient(session),
+        client=GarminConnectClient(api),
         watch_folder=watch_folder,
         clock=SystemClock(),
         should_stop=should_stop,

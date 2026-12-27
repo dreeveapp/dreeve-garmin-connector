@@ -3,23 +3,12 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
-from garminconnect import (
-    Garmin,
-    GarminConnectAuthenticationError,
-    GarminConnectConnectionError,
-    GarminConnectInvalidFileFormatError,
-    GarminConnectNotFoundError,
-    GarminConnectTooManyRequestsError,
-)
 
 from dreeve_garmin_connector.garmin import (
     Activity,
-    AuthenticationFailed,
     ConnectionFailed,
     GarminClient,
     GarminConnectClient,
-    GarminError,
-    NoActivityFile,
     RateLimited,
     UnexpectedResponse,
 )
@@ -58,30 +47,30 @@ def test_it_turns_a_garmin_listing_into_activities() -> None:
     )
 
 
-def test_it_asks_for_the_window_as_dates_oldest_first() -> None:
+def test_it_asks_for_the_whole_window() -> None:
     api = StubGarminApi(activities=LISTING)
 
     GarminConnectClient(api).list_activities(WINDOW)
 
-    assert api.listings == [("2026-07-25", "2026-07-26", None, "asc")]
+    assert api.listings == [(date(2026, 7, 25), date(2026, 7, 26))]
 
 
-def test_a_single_activity_type_is_left_to_garmin_to_filter() -> None:
-    api = StubGarminApi(activities=[LISTING[0]])
+@pytest.mark.parametrize(
+    ("activity_types", "expected_ids"),
+    [
+        (("cycling",), ["12345678901"]),
+        (("cycling", "running"), ["12345678901", "12345678902"]),
+    ],
+)
+def test_it_filters_on_activity_types_itself(activity_types: tuple[str, ...], expected_ids: list[str]) -> None:
+    client = GarminConnectClient(StubGarminApi(activities=LISTING))
 
-    activities = GarminConnectClient(api).list_activities(WINDOW, activity_types=("cycling",))
+    activities = client.list_activities(
+        window=WINDOW,
+        activity_types=activity_types,
+    )
 
-    assert api.listings == [("2026-07-25", "2026-07-26", "cycling", "asc")]
-    assert [activity.activity_type for activity in activities] == ["cycling"]
-
-
-def test_several_activity_types_are_filtered_here_because_garmin_takes_only_one() -> None:
-    api = StubGarminApi(activities=LISTING)
-
-    activities = GarminConnectClient(api).list_activities(WINDOW, activity_types=("cycling", "running"))
-
-    assert api.listings == [("2026-07-25", "2026-07-26", None, "asc")]
-    assert [activity.activity_id for activity in activities] == ["12345678901", "12345678902"]
+    assert [activity.activity_id for activity in activities] == expected_ids
 
 
 def test_an_activity_type_garmin_does_not_know_yields_nothing() -> None:
@@ -109,7 +98,7 @@ def test_it_refuses_to_guess_at_a_timestamp(timestamp: object) -> None:
 
 
 def test_it_reads_an_iso_timestamp_too() -> None:
-    # Belt and braces: the library has changed its date handling before.
+    # Belt and braces: Garmin's date format is not a documented promise.
     listing = [{**LISTING[0], "startTimeGMT": "2026-07-25T06:13:42+00:00"}]
     client = GarminConnectClient(StubGarminApi(activities=listing))
 
@@ -122,44 +111,7 @@ def test_it_downloads_the_original_archive() -> None:
     contents = GarminConnectClient(api).download_original("12345678901")
 
     assert contents == b"PK archive"
-    assert api.downloads == [("12345678901", Garmin.ActivityDownloadFormat.ORIGINAL)]
-
-
-@pytest.mark.parametrize(
-    ("library_error", "expected"),
-    [
-        (GarminConnectTooManyRequestsError("429"), RateLimited),
-        (GarminConnectAuthenticationError("rejected"), AuthenticationFailed),
-        (GarminConnectConnectionError("no route to host"), ConnectionFailed),
-        (GarminConnectNotFoundError("404"), NoActivityFile),
-        (GarminConnectInvalidFileFormatError("no file"), NoActivityFile),
-    ],
-)
-def test_it_translates_every_library_failure_into_one_this_connector_acts_on(
-    library_error: Exception, expected: type[GarminError]
-) -> None:
-    # These are handled very differently: one means back off for hours, another means stop and ask a
-    # human, a third means try again next cycle. Collapsing them is how an account gets blocked.
-    client = GarminConnectClient(StubGarminApi(error=library_error))
-
-    with pytest.raises(expected) as raised:
-        client.list_activities(WINDOW)
-
-    assert raised.value.__cause__ is library_error
-
-
-@pytest.mark.parametrize(
-    ("library_error", "expected"),
-    [
-        (GarminConnectTooManyRequestsError("429"), RateLimited),
-        (GarminConnectNotFoundError("404"), NoActivityFile),
-    ],
-)
-def test_a_download_failure_is_translated_as_well(library_error: Exception, expected: type[GarminError]) -> None:
-    client = GarminConnectClient(StubGarminApi(error=library_error))
-
-    with pytest.raises(expected):
-        client.download_original("12345678901")
+    assert api.downloads == ["12345678901"]
 
 
 def test_the_fake_can_stand_in_for_the_real_client() -> None:

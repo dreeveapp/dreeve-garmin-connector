@@ -10,7 +10,7 @@ from dreeve_garmin_connector.config import (
     LogFormat,
 )
 
-MINIMAL_ENV = {"GARMIN_EMAIL": "rider@example.com"}
+MINIMAL_ENV = {"GARMIN_EMAIL": "rider@example.com", "GARMIN_API_KEY": "an-api-key"}
 NOW = datetime(2026, 7, 25, 12, 0, tzinfo=UTC)
 
 
@@ -18,6 +18,7 @@ def test_it_applies_the_documented_defaults() -> None:
     config = Config.from_env(MINIMAL_ENV)
 
     assert config.garmin_email == "rider@example.com"
+    assert config.garmin_api_key == "an-api-key"
     assert config.garmin_password is None
     assert config.garmin_is_cn is False
     assert config.garmin_tokens == Path("/tokens")
@@ -45,6 +46,7 @@ def test_it_reads_every_variable_from_the_environment() -> None:
     config = Config.from_env(
         {
             "GARMIN_EMAIL": "rider@example.com",
+            "GARMIN_API_KEY": "an-api-key",
             "GARMIN_PASSWORD": "s3cret",
             "GARMIN_IS_CN": "true",
             "GARMINTOKENS": "/var/tokens",
@@ -69,6 +71,7 @@ def test_it_reads_every_variable_from_the_environment() -> None:
         }
     )
 
+    assert config.garmin_api_key == "an-api-key"
     assert config.garmin_password == "s3cret"
     assert config.garmin_is_cn is True
     assert config.garmin_tokens == Path("/var/tokens")
@@ -93,7 +96,7 @@ def test_it_reads_every_variable_from_the_environment() -> None:
     assert config.dry_run is True
 
 
-@pytest.mark.parametrize("key", ["GARMIN_EMAIL", "GARMIN_PASSWORD"])
+@pytest.mark.parametrize("key", ["GARMIN_EMAIL", "GARMIN_API_KEY", "GARMIN_PASSWORD"])
 def test_it_reads_credentials_from_a_secret_file(key: str, tmp_path: Path) -> None:
     secret_file = tmp_path / "secret"
     # Trailing newline included on purpose: `echo secret > file` is how these get written.
@@ -104,7 +107,12 @@ def test_it_reads_credentials_from_a_secret_file(key: str, tmp_path: Path) -> No
 
     config = Config.from_env(env)
 
-    assert {"GARMIN_EMAIL": config.garmin_email, "GARMIN_PASSWORD": config.garmin_password}[key] == "from-a-file"
+    read = {
+        "GARMIN_EMAIL": config.garmin_email,
+        "GARMIN_API_KEY": config.garmin_api_key,
+        "GARMIN_PASSWORD": config.garmin_password,
+    }
+    assert read[key] == "from-a-file"
 
 
 def test_it_rejects_a_credential_given_both_inline_and_as_a_file(tmp_path: Path) -> None:
@@ -112,7 +120,7 @@ def test_it_rejects_a_credential_given_both_inline_and_as_a_file(tmp_path: Path)
     secret_file.write_text("from-a-file", encoding="utf-8")
 
     with pytest.raises(InvalidConfiguration) as raised:
-        Config.from_env({"GARMIN_EMAIL": "rider@example.com", "GARMIN_EMAIL_FILE": str(secret_file)})
+        Config.from_env({**MINIMAL_ENV, "GARMIN_EMAIL_FILE": str(secret_file)})
 
     assert raised.value.errors == ("GARMIN_EMAIL and GARMIN_EMAIL_FILE are both set; use one or the other.",)
 
@@ -137,12 +145,13 @@ def test_it_rejects_an_empty_secret_file(tmp_path: Path) -> None:
     assert "which is empty" in raised.value.errors[0]
 
 
-def test_it_requires_an_email_and_names_both_ways_to_provide_it() -> None:
+def test_it_requires_an_email_and_an_api_key_and_names_both_ways_to_provide_them() -> None:
     with pytest.raises(InvalidConfiguration) as raised:
         Config.from_env({})
 
     assert raised.value.errors == (
         "GARMIN_EMAIL is required. Set it, or point GARMIN_EMAIL_FILE at a file containing it.",
+        "GARMIN_API_KEY is required. Set it, or point GARMIN_API_KEY_FILE at a file containing it.",
     )
 
 
@@ -159,7 +168,7 @@ def test_it_reports_every_problem_at_once() -> None:
     with pytest.raises(InvalidConfiguration) as raised:
         Config.from_env({"POLL_INTERVAL": "nope", "ON_CONFLICT": "merge", "HTTP_ADDR": "8080"})
 
-    assert len(raised.value.errors) == 4
+    assert len(raised.value.errors) == 5
     assert "Invalid configuration:" in str(raised.value)
 
 
