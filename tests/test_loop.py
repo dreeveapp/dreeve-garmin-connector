@@ -44,6 +44,7 @@ def config_for(tmp_path: Path, **env: str) -> Config:
     return Config.from_env(
         {
             "GARMIN_EMAIL": "rider@example.com",
+            "GARMIN_API_KEY": "an-api-key",
             "WATCH_DIR": str(tmp_path / "watch"),
             "STATE_DIR": str(tmp_path / "state"),
             "SINCE": "-7d",
@@ -316,6 +317,7 @@ def test_the_status_command_says_when_there_is_nothing_to_ask(
         "os.environ",
         {
             "GARMIN_EMAIL": "rider@example.com",
+            "GARMIN_API_KEY": "an-api-key",
             "STATE_DIR": str(tmp_path / "state"),
             "SINCE": "-7d",
             "HTTP_ADDR": "off",
@@ -335,6 +337,7 @@ def test_the_daemon_refuses_to_start_without_a_usable_watch_folder(
         "os.environ",
         {
             "GARMIN_EMAIL": "rider@example.com",
+            "GARMIN_API_KEY": "an-api-key",
             "WATCH_DIR": str(watch_dir),
             "STATE_DIR": str(tmp_path / "state"),
             "SINCE": "-7d",
@@ -355,6 +358,7 @@ def test_the_daemon_serves_status_while_it_runs(tmp_path: Path, monkeypatch: pyt
         "os.environ",
         {
             "GARMIN_EMAIL": "rider@example.com",
+            "GARMIN_API_KEY": "an-api-key",
             "WATCH_DIR": str(tmp_path / "watch"),
             "STATE_DIR": str(tmp_path / "state"),
             "SINCE": "-7d",
@@ -521,6 +525,7 @@ def test_the_daemon_runs_with_the_status_endpoint_turned_off(tmp_path: Path, mon
         "os.environ",
         {
             "GARMIN_EMAIL": "rider@example.com",
+            "GARMIN_API_KEY": "an-api-key",
             "WATCH_DIR": str(tmp_path / "watch"),
             "STATE_DIR": str(tmp_path / "state"),
             "SINCE": "-7d",

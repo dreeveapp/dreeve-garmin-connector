@@ -14,6 +14,7 @@ from tests.stubs import StubSessionFactory
 
 EMAIL = "rider@example.com"
 PASSWORD = "sup3r-s3cret"
+API_KEY = "an-api-key"
 TOKEN = "eyJhbGciOiJIUzI1NiJ9.a-refresh-token-that-grants-account-access"
 
 
@@ -21,6 +22,7 @@ def config_for(tmp_path: Path, **overrides: str) -> Config:
     return Config.from_env(
         {
             "GARMIN_EMAIL": EMAIL,
+            "GARMIN_API_KEY": API_KEY,
             "GARMIN_PASSWORD": PASSWORD,
             "GARMINTOKENS": str(tmp_path / "tokens"),
             **overrides,
@@ -172,7 +174,9 @@ def test_logging_in_hands_over_the_password_and_a_way_to_ask_for_a_code(tmp_path
 
 
 def test_logging_in_needs_a_password(tmp_path: Path) -> None:
-    config = Config.from_env({"GARMIN_EMAIL": EMAIL, "GARMINTOKENS": str(tmp_path / "tokens")})
+    config = Config.from_env(
+        {"GARMIN_EMAIL": EMAIL, "GARMIN_API_KEY": API_KEY, "GARMINTOKENS": str(tmp_path / "tokens")},
+    )
 
     with pytest.raises(InvalidConfiguration) as raised:
         Authenticator(config, Secrets(), StubSessionFactory()).log_in(prompt_mfa=lambda: "123456")
@@ -207,7 +211,10 @@ def test_the_command_line_refuses_an_unusable_environment(
 
 
 def test_the_command_line_runs_the_login_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("os.environ", {"GARMIN_EMAIL": EMAIL, "GARMINTOKENS": str(tmp_path / "tokens")})
+    monkeypatch.setattr(
+        "os.environ",
+        {"GARMIN_EMAIL": EMAIL, "GARMIN_API_KEY": API_KEY, "GARMINTOKENS": str(tmp_path / "tokens")},
+    )
     monkeypatch.setattr("dreeve_garmin_connector.cli.Authenticator", _AuthenticatorThatSucceeds)
 
     assert main(["login"]) == EXIT_OK

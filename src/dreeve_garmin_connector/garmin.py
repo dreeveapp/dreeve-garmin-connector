@@ -1,44 +1,23 @@
-"""The one place that talks to Garmin.
+"""What the rest of the connector knows about Garmin.
 
-This is an unofficial API on top of a library that has already had to rewrite its authentication
-more than once. Everything it can do is funnelled through the narrow protocol below, so when Garmin
-changes something the damage is contained to this file — and so the sync cycle can be tested in
-full without an account.
+The sync cycle depends on the narrow protocol below and nothing else, so it can be tested in full
+without an account. `garmin_api.py` does the HTTP; this file turns its answers into activities.
 
-The library's exceptions are translated here too. They are not interchangeable: one of them means
-back off for hours, another means stop and ask a human, a third means try again in an hour. Losing
-that distinction is how an account gets blocked.
+The errors are not interchangeable: one of them means back off for hours, another means stop and ask
+a human, a third means try again in an hour.
 """
 
-import logging
-from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any, Protocol, runtime_checkable
-
-from garminconnect import (
-    Garmin,
-    GarminConnectAuthenticationError,
-    GarminConnectConnectionError,
-    GarminConnectInvalidFileFormatError,
-    GarminConnectNotFoundError,
-    GarminConnectTooManyRequestsError,
-)
 
 from dreeve_garmin_connector.window import Window
 
-GARMIN_DATE_FORMAT = "%Y-%m-%d"
 GARMIN_TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
-# Oldest first, so a backlog drains in chronological order and the per-cycle cap always takes the
-# activities that have been waiting longest.
-OLDEST_FIRST = "asc"
-
-logger = logging.getLogger(__name__)
 
 
 class GarminError(Exception):
-    """Base for everything this boundary raises, so nothing from the library leaks past it."""
+    """Base for everything this boundary raises."""
 
 
 class RateLimited(GarminError):
@@ -70,21 +49,11 @@ class Activity:
 
 
 class GarminApi(Protocol):
-    """The sliver of `garminconnect.Garmin` this connector actually depends on.
+    """The sliver of `GarminPersonalApi` this client depends on."""
 
-    The library ships no type information, so without this everything past the import is `Any`.
-    Spelling it out keeps the dependency small enough to read, and breaks loudly when it moves.
-    """
+    def search_activities(self, start_date: date, end_date: date) -> list[dict[str, Any]]: ...
 
-    def get_activities_by_date(
-        self,
-        startdate: str,
-        enddate: str | None = ...,
-        activitytype: str | None = ...,
-        sortorder: str | None = ...,
-    ) -> list[dict[str, Any]]: ...
-
-    def download_activity(self, activity_id: str, dl_fmt: Any = ...) -> bytes: ...
+    def download_activity(self, activity_id: str) -> bytes: ...
 
 
 @runtime_checkable
@@ -95,23 +64,16 @@ class GarminClient(Protocol):
 
 
 class GarminConnectClient:
-    """The only implementation, and the only code in this project that touches `garminconnect`."""
+    """The only implementation of `GarminClient`."""
 
     def __init__(self, api: GarminApi) -> None:
         self._api = api
 
     def list_activities(self, window: Window, activity_types: tuple[str, ...] = ()) -> tuple[Activity, ...]:
-        # Garmin filters by one type at a time. Several are asked for in full and filtered here, so
-        # ACTIVITY_TYPES behaves the same either way.
-        requested_type = activity_types[0] if len(activity_types) == 1 else None
-
-        with translated_errors(f"listing activities for {window}"):
-            payloads = self._api.get_activities_by_date(
-                window.start.strftime(GARMIN_DATE_FORMAT),
-                window.end.strftime(GARMIN_DATE_FORMAT),
-                requested_type,
-                OLDEST_FIRST,
-            )
+        payloads = self._api.search_activities(
+            start_date=window.start,
+            end_date=window.end,
+        )
 
         activities = tuple(_activity_from(payload) for payload in payloads)
         if not activity_types:
@@ -120,26 +82,7 @@ class GarminConnectClient:
         return tuple(activity for activity in activities if activity.activity_type in activity_types)
 
     def download_original(self, activity_id: str) -> bytes:
-        with translated_errors(f"downloading activity {activity_id}"):
-            return self._api.download_activity(activity_id, dl_fmt=Garmin.ActivityDownloadFormat.ORIGINAL)
-
-
-@contextmanager
-def translated_errors(what: str) -> Iterator[None]:
-    try:
-        yield
-    except GarminConnectTooManyRequestsError as exception:
-        raise RateLimited(f"Garmin rate-limited {what}: {exception}") from exception
-    except GarminConnectAuthenticationError as exception:
-        raise AuthenticationFailed(f"Garmin rejected the session while {what}: {exception}") from exception
-    # Before the connection clause on purpose: the library derives "not found" from "connection
-    # failed", so the wider clause would otherwise turn a deleted activity into an endless retry.
-    except GarminConnectNotFoundError as exception:
-        raise NoActivityFile(f"Garmin no longer knows about this activity while {what}: {exception}") from exception
-    except GarminConnectConnectionError as exception:
-        raise ConnectionFailed(f"Could not reach Garmin while {what}: {exception}") from exception
-    except GarminConnectInvalidFileFormatError as exception:
-        raise NoActivityFile(f"Garmin has no file for this activity while {what}: {exception}") from exception
+        return self._api.download_activity(activity_id)
 
 
 def _activity_from(payload: Any) -> Activity:

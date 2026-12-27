@@ -1,7 +1,7 @@
 """Test doubles for the two things the sync cycle cannot own: Garmin, and the passage of time."""
 
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from dreeve_garmin_connector.garmin import Activity, NoActivityFile
@@ -9,53 +9,29 @@ from dreeve_garmin_connector.window import Window
 
 
 class StubGarminApi:
-    """Stands in for `garminconnect.Garmin` itself, to prove the boundary translates what it returns and raises."""
+    """Stands in for `GarminPersonalApi`, to prove the boundary reads what it returns."""
 
-    def __init__(
-        self,
-        activities: Sequence[dict[str, Any]] = (),
-        archive: bytes = b"",
-        error: Exception | None = None,
-    ) -> None:
+    def __init__(self, activities: Sequence[dict[str, Any]] = (), archive: bytes = b"") -> None:
         self._activities = list(activities)
         self._archive = archive
-        self._error = error
-        self.listings: list[tuple[str, str | None, str | None, str | None]] = []
-        self.downloads: list[tuple[str, Any]] = []
+        self.listings: list[tuple[date, date]] = []
+        self.downloads: list[str] = []
 
-    def get_activities_by_date(
-        self,
-        startdate: str,
-        enddate: str | None = None,
-        activitytype: str | None = None,
-        sortorder: str | None = None,
-    ) -> list[dict[str, Any]]:
-        self.listings.append((startdate, enddate, activitytype, sortorder))
-        if self._error is not None:
-            raise self._error
+    def search_activities(self, start_date: date, end_date: date) -> list[dict[str, Any]]:
+        self.listings.append((start_date, end_date))
 
         return self._activities
 
-    def download_activity(self, activity_id: str, dl_fmt: Any = None) -> bytes:
-        self.downloads.append((activity_id, dl_fmt))
-        if self._error is not None:
-            raise self._error
+    def download_activity(self, activity_id: str) -> bytes:
+        self.downloads.append(activity_id)
 
         return self._archive
 
 
-class StubGarminSession(StubGarminApi):
-    """A `garminconnect.Garmin` instance: the API surface plus the login that produces it."""
+class StubGarminSession:
+    """A `garminconnect.Garmin` instance, as far as logging in goes."""
 
-    def __init__(
-        self,
-        activities: Sequence[dict[str, Any]] = (),
-        archive: bytes = b"",
-        error: Exception | None = None,
-        login_error: Exception | None = None,
-        **constructed_with: Any,
-    ) -> None:
-        super().__init__(activities=activities, archive=archive, error=error)
+    def __init__(self, login_error: Exception | None = None, **constructed_with: Any) -> None:
         self.constructed_with = constructed_with
         self.login_error = login_error
         self.logins: list[str | None] = []

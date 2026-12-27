@@ -57,6 +57,7 @@ class Since:
 @dataclass(frozen=True)
 class Config:
     garmin_email: str
+    garmin_api_key: str
     garmin_password: str | None
     garmin_is_cn: bool
     garmin_tokens: Path
@@ -92,6 +93,7 @@ class Config:
 
         config = cls(
             garmin_email=reader.required_secret("GARMIN_EMAIL"),
+            garmin_api_key=reader.required_secret("GARMIN_API_KEY"),
             garmin_password=password,
             garmin_is_cn=reader.flag("GARMIN_IS_CN", default=False),
             garmin_tokens=reader.path("GARMINTOKENS", default="/tokens"),

@@ -179,6 +179,13 @@ def test_stopping_a_server_that_never_started_is_harmless() -> None:
 
 
 def test_the_status_endpoint_can_be_turned_off(tmp_path: Path) -> None:
-    config = Config.from_env({"GARMIN_EMAIL": "rider@example.com", "HTTP_ADDR": "off", "STATE_DIR": str(tmp_path)})
+    config = Config.from_env(
+        {
+            "GARMIN_EMAIL": "rider@example.com",
+            "GARMIN_API_KEY": "an-api-key",
+            "HTTP_ADDR": "off",
+            "STATE_DIR": str(tmp_path),
+        }
+    )
 
     assert config.http_addr is None
