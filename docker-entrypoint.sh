@@ -11,15 +11,13 @@ if [ -n "$UMASK" ]; then
     umask "$UMASK"
 fi
 
-# Only the state and the token store are ours to own. The watch folder belongs to Dreeve, and
+# Only the state is ours to own. The watch folder belongs to Dreeve, and
 # taking it over would be a good way to break the thing we are feeding.
 if [ -n "$PUID" ] && [ -n "$PGID" ] && [ "$(id -u)" = "0" ]; then
     echo "Setting permissions for PUID=$PUID PGID=$PGID..."
 
-    mkdir -p "${STATE_DIR:-/state}" "${GARMINTOKENS:-/tokens}"
-    chown -R "$PUID:$PGID" \
-        "${STATE_DIR:-/state}" \
-        "${GARMINTOKENS:-/tokens}" || true
+    mkdir -p "${STATE_DIR:-/state}"
+    chown -R "$PUID:$PGID" "${STATE_DIR:-/state}" || true
 
     echo "Permissions have been set, dropping to $PUID:$PGID"
 

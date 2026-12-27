@@ -1,6 +1,5 @@
 services:
-  # The connector itself. Log in once with:
-  #   docker compose run --rm garmin-connector login
+  # The connector itself.
   #
   # Note: env_file is read when the container is *created*, not when it starts, so changed
   # variables need `docker compose up -d --force-recreate`, not `restart`.
@@ -18,7 +17,6 @@ services:
       # Dreeve's watch folder. Point this at the real one, read-write: Dreeve deletes what it imports.
       - ./watch:/watch
       - ./state:/state
-      - ./tokens:/tokens
     ports:
       - '8080:8080'
 
