@@ -12,10 +12,8 @@ from garminconnect import (
     GarminConnectTooManyRequestsError,
 )
 
-from dreeve_garmin_connector.config import FallbackFormat
 from dreeve_garmin_connector.garmin import (
     Activity,
-    ActivityNotFound,
     AuthenticationFailed,
     ConnectionFailed,
     GarminClient,
@@ -128,33 +126,12 @@ def test_it_downloads_the_original_archive() -> None:
 
 
 @pytest.mark.parametrize(
-    ("fallback", "expected_format"),
-    [
-        (FallbackFormat.TCX, Garmin.ActivityDownloadFormat.TCX),
-        (FallbackFormat.GPX, Garmin.ActivityDownloadFormat.GPX),
-    ],
-)
-def test_it_downloads_a_fallback_format(fallback: FallbackFormat, expected_format: object) -> None:
-    api = StubGarminApi(archive=b"<gpx/>")
-
-    contents = GarminConnectClient(api).download_fallback("12345678901", fallback)
-
-    assert contents == b"<gpx/>"
-    assert api.downloads == [("12345678901", expected_format)]
-
-
-def test_there_is_no_such_thing_as_downloading_the_none_fallback() -> None:
-    with pytest.raises(ValueError, match="there is no fallback"):
-        GarminConnectClient(StubGarminApi()).download_fallback("12345678901", FallbackFormat.NONE)
-
-
-@pytest.mark.parametrize(
     ("library_error", "expected"),
     [
         (GarminConnectTooManyRequestsError("429"), RateLimited),
         (GarminConnectAuthenticationError("rejected"), AuthenticationFailed),
         (GarminConnectConnectionError("no route to host"), ConnectionFailed),
-        (GarminConnectNotFoundError("404"), ActivityNotFound),
+        (GarminConnectNotFoundError("404"), NoActivityFile),
         (GarminConnectInvalidFileFormatError("no file"), NoActivityFile),
     ],
 )
@@ -175,7 +152,7 @@ def test_it_translates_every_library_failure_into_one_this_connector_acts_on(
     ("library_error", "expected"),
     [
         (GarminConnectTooManyRequestsError("429"), RateLimited),
-        (GarminConnectNotFoundError("404"), ActivityNotFound),
+        (GarminConnectNotFoundError("404"), NoActivityFile),
     ],
 )
 def test_a_download_failure_is_translated_as_well(library_error: Exception, expected: type[GarminError]) -> None:
@@ -183,11 +160,6 @@ def test_a_download_failure_is_translated_as_well(library_error: Exception, expe
 
     with pytest.raises(expected):
         client.download_original("12345678901")
-
-
-def test_a_deleted_activity_is_a_missing_file_rather_than_a_failure() -> None:
-    # It was listed and then removed in Garmin; no format will ever produce a file for it.
-    assert issubclass(ActivityNotFound, NoActivityFile)
 
 
 def test_the_fake_can_stand_in_for_the_real_client() -> None:

@@ -7,13 +7,13 @@ import pytest
 
 from dreeve_garmin_connector.auth import NO_SESSION_INSTRUCTION, AuthenticationRequired
 from dreeve_garmin_connector.cli import EXIT_FAILED, EXIT_OK, main
-from dreeve_garmin_connector.config import Config, FallbackFormat
+from dreeve_garmin_connector.config import Config
 from dreeve_garmin_connector.delivery import UndeliverableFile, WatchFolder
 from dreeve_garmin_connector.garmin import (
     Activity,
-    ActivityNotFound,
     AuthenticationFailed,
     ConnectionFailed,
+    NoActivityFile,
     RateLimited,
 )
 from dreeve_garmin_connector.ledger import LEDGER_FILENAME, ActivityStatus, Ledger
@@ -301,37 +301,9 @@ def test_it_delivers_the_tcx_in_an_original_without_a_fit(tmp_path: Path) -> Non
 
     assert (harness.watch_dir / "111.tcx").read_bytes() == b"<TrainingCenterDatabase/>"
     assert result.delivered == 1
-    assert client.fallbacks_downloaded == []
     entry = harness.ledger.entry("111")
     assert entry is not None
     assert entry.files == ("111.tcx",)
-
-
-def test_an_activity_without_an_activity_file_in_its_original_falls_back_to_tcx(tmp_path: Path) -> None:
-    client = FakeGarminClient(
-        activities=(RIDE,),
-        archives={"111": ARCHIVE_WITHOUT_ACTIVITY_FILE},
-        fallbacks={"111": b"<TrainingCenterDatabase/>"},
-    )
-    harness = harness_for(tmp_path, client)
-
-    result = harness.sync.run_once()
-
-    assert (harness.watch_dir / "111.tcx").read_bytes() == b"<TrainingCenterDatabase/>"
-    assert result.delivered == 1
-    entry = harness.ledger.entry("111")
-    assert entry is not None
-    assert entry.files == ("111.tcx",)
-
-
-def test_an_activity_garmin_has_no_file_for_falls_back_too(tmp_path: Path) -> None:
-    # Not a zip without a fit, but no download at all.
-    client = FakeGarminClient(activities=(RIDE,), fallbacks={"111": b"<gpx/>"})
-    harness = harness_for(tmp_path, client, FALLBACK_FORMAT="gpx")
-
-    harness.sync.run_once()
-
-    assert (harness.watch_dir / "111.gpx").read_bytes() == b"<gpx/>"
 
 
 def test_an_activity_with_no_file_anywhere_is_recorded_as_such_permanently(tmp_path: Path) -> None:
@@ -354,41 +326,19 @@ def test_an_activity_with_no_file_anywhere_is_recorded_as_such_permanently(tmp_p
     assert harness.client.downloaded == ["111"]
 
 
-def test_the_fallback_can_be_turned_off(tmp_path: Path) -> None:
-    client = FakeGarminClient(
-        activities=(RIDE,),
-        archives={"111": ARCHIVE_WITHOUT_ACTIVITY_FILE},
-        fallbacks={"111": b"<TrainingCenterDatabase/>"},
-    )
-    harness = harness_for(tmp_path, client, FALLBACK_FORMAT="none")
-
-    result = harness.sync.run_once()
-
-    assert client.fallbacks_downloaded == []
-    assert result.without_file == 1
-
-
-def test_an_activity_deleted_in_garmin_is_not_chased_with_a_fallback(tmp_path: Path) -> None:
-    client = FakeGarminClient(activities=(RIDE,), fallbacks={"111": b"<gpx/>"})
-    client.fail_download_with("111", ActivityNotFound("404"))
-    harness = harness_for(tmp_path, client)
-
-    result = harness.sync.run_once()
-
-    assert client.fallbacks_downloaded == []
-    assert result.without_file == 1
-
-
-def test_a_missing_fallback_settles_the_activity(tmp_path: Path) -> None:
-    client = FakeGarminClient(
-        activities=(RIDE,),
-        archives={"111": ARCHIVE_WITHOUT_ACTIVITY_FILE},
+def test_an_activity_deleted_in_garmin_is_recorded_as_having_no_file(tmp_path: Path) -> None:
+    client = FakeGarminClient(activities=(RIDE,))
+    client.fail_download_with(
+        activity_id="111",
+        error=NoActivityFile("404"),
     )
     harness = harness_for(tmp_path, client)
 
     result = harness.sync.run_once()
 
-    assert harness.client.fallbacks_downloaded == [("111", FallbackFormat.TCX)]
+    entry = harness.ledger.entry("111")
+    assert entry is not None
+    assert entry.status is ActivityStatus.NO_FILE
     assert result.without_file == 1
 
 

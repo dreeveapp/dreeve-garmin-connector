@@ -27,12 +27,6 @@ class InvalidConfiguration(Exception):
         super().__init__("\n".join(["Invalid configuration:", *(f"  - {error}" for error in errors)]))
 
 
-class FallbackFormat(StrEnum):
-    TCX = "tcx"
-    GPX = "gpx"
-    NONE = "none"
-
-
 class ConflictPolicy(StrEnum):
     SKIP = "skip"
     OVERWRITE = "overwrite"
@@ -75,7 +69,6 @@ class Config:
     max_downloads_per_cycle: int
     download_delay_seconds: float
     activity_types: tuple[str, ...]
-    fallback_format: FallbackFormat
     on_conflict: ConflictPolicy
     max_attempts: int
     max_backoff_seconds: int
@@ -111,7 +104,6 @@ class Config:
             max_downloads_per_cycle=reader.integer("MAX_DOWNLOADS_PER_CYCLE", default=25, minimum=1),
             download_delay_seconds=reader.number("DOWNLOAD_DELAY_SECONDS", default=2.0, minimum=0.0),
             activity_types=reader.csv("ACTIVITY_TYPES"),
-            fallback_format=reader.choice("FALLBACK_FORMAT", FallbackFormat, default=FallbackFormat.TCX),
             on_conflict=reader.choice("ON_CONFLICT", ConflictPolicy, default=ConflictPolicy.SKIP),
             max_attempts=reader.integer("MAX_ATTEMPTS", default=5, minimum=1),
             max_backoff_seconds=reader.integer("MAX_BACKOFF_SECONDS", default=21600, minimum=0),

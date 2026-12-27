@@ -26,7 +26,6 @@ from garminconnect import (
     GarminConnectTooManyRequestsError,
 )
 
-from dreeve_garmin_connector.config import FallbackFormat
 from dreeve_garmin_connector.window import Window
 
 GARMIN_DATE_FORMAT = "%Y-%m-%d"
@@ -56,10 +55,6 @@ class ConnectionFailed(GarminError):
 
 class NoActivityFile(GarminError):
     """There is nothing to download, and there never will be. Not a failure."""
-
-
-class ActivityNotFound(NoActivityFile):
-    """The activity was deleted between listing it and fetching it, so no format will produce a file."""
 
 
 class UnexpectedResponse(GarminError):
@@ -98,8 +93,6 @@ class GarminClient(Protocol):
 
     def download_original(self, activity_id: str) -> bytes: ...
 
-    def download_fallback(self, activity_id: str, fallback: FallbackFormat) -> bytes: ...
-
 
 class GarminConnectClient:
     """The only implementation, and the only code in this project that touches `garminconnect`."""
@@ -130,18 +123,6 @@ class GarminConnectClient:
         with translated_errors(f"downloading activity {activity_id}"):
             return self._api.download_activity(activity_id, dl_fmt=Garmin.ActivityDownloadFormat.ORIGINAL)
 
-    def download_fallback(self, activity_id: str, fallback: FallbackFormat) -> bytes:
-        if fallback is FallbackFormat.NONE:
-            raise ValueError("FALLBACK_FORMAT is 'none'; there is no fallback to download.")
-
-        download_format = {
-            FallbackFormat.TCX: Garmin.ActivityDownloadFormat.TCX,
-            FallbackFormat.GPX: Garmin.ActivityDownloadFormat.GPX,
-        }[fallback]
-
-        with translated_errors(f"downloading activity {activity_id} as {fallback.value}"):
-            return self._api.download_activity(activity_id, dl_fmt=download_format)
-
 
 @contextmanager
 def translated_errors(what: str) -> Iterator[None]:
@@ -154,7 +135,7 @@ def translated_errors(what: str) -> Iterator[None]:
     # Before the connection clause on purpose: the library derives "not found" from "connection
     # failed", so the wider clause would otherwise turn a deleted activity into an endless retry.
     except GarminConnectNotFoundError as exception:
-        raise ActivityNotFound(f"Garmin no longer knows about this activity while {what}: {exception}") from exception
+        raise NoActivityFile(f"Garmin no longer knows about this activity while {what}: {exception}") from exception
     except GarminConnectConnectionError as exception:
         raise ConnectionFailed(f"Could not reach Garmin while {what}: {exception}") from exception
     except GarminConnectInvalidFileFormatError as exception:

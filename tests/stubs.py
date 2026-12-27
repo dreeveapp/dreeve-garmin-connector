@@ -4,7 +4,6 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
-from dreeve_garmin_connector.config import FallbackFormat
 from dreeve_garmin_connector.garmin import Activity, NoActivityFile
 from dreeve_garmin_connector.window import Window
 
@@ -108,16 +107,13 @@ class FakeGarminClient:
         self,
         activities: Sequence[Activity] = (),
         archives: Mapping[str, bytes] | None = None,
-        fallbacks: Mapping[str, bytes] | None = None,
     ) -> None:
         self._activities = tuple(activities)
         self._archives = dict(archives or {})
-        self._fallbacks = dict(fallbacks or {})
         self._listing_failures: ScriptedFailures | None = None
         self._download_failures: dict[str, ScriptedFailures] = {}
         self.listed: list[tuple[Window, tuple[str, ...]]] = []
         self.downloaded: list[str] = []
-        self.fallbacks_downloaded: list[tuple[str, FallbackFormat]] = []
         # Lets a test act the moment a download happens, e.g. ask for a shutdown mid-batch.
         self.on_download: Callable[[str], None] = lambda _activity_id: None
 
@@ -147,15 +143,6 @@ class FakeGarminClient:
             raise NoActivityFile(f"No archive for activity {activity_id}")
 
         return self._archives[activity_id]
-
-    def download_fallback(self, activity_id: str, fallback: FallbackFormat) -> bytes:
-        self.fallbacks_downloaded.append((activity_id, fallback))
-        _raise_if_scripted(self._download_failures.get(activity_id))
-
-        if activity_id not in self._fallbacks:
-            raise NoActivityFile(f"No {fallback.value} for activity {activity_id}")
-
-        return self._fallbacks[activity_id]
 
 
 class FakeClock:
