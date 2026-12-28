@@ -134,6 +134,13 @@ def test_it_reports_a_ledger_it_cannot_read_at_all(tmp_path: Path) -> None:
 
     assert "could not be read" in str(raised.value)
 
+    # Bytes that are not text at all get the same answer rather than escaping as a ValueError.
+    path.rmdir()
+    path.write_bytes(b"\xff\xfe")
+
+    with pytest.raises(CorruptLedger):
+        Ledger.load(path)
+
 
 @pytest.mark.parametrize(
     ("contents", "expected_message"),

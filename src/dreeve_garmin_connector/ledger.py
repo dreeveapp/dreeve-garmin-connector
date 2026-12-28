@@ -5,7 +5,7 @@ there?" can never answer "did we already fetch this?". This ledger is the only t
 which makes it the one piece of state whose loss costs a full re-download.
 
 Two properties follow from that: writes are atomic (a half-written ledger is worse than none),
-and they are batched — the file is rewritten once per cycle, not once per activity.
+and they are batched — the file is rewritten at set points in a cycle, not once per activity.
 """
 
 import json
@@ -113,6 +113,25 @@ class Ledger:
             logger.info("No ledger at %s yet, starting with an empty one", path)
             return cls(path)
 
+        return cls._read(path)
+
+    def reload(self) -> None:
+        """Picks up what another process, such as `sync-once`, has written since.
+
+        The copy in memory stays when it holds changes that never made it to disk, or when there is no
+        file to read; the next flush writes it out. A temp file may be another process mid-write, so it is
+        left alone.
+        """
+        if self._dirty or not self._path.exists():
+            return
+
+        stored = self._read(self._path)
+        self._entries = stored._entries
+        self._resolved_since = stored._resolved_since
+        self._last_successful_sync = stored._last_successful_sync
+
+    @classmethod
+    def _read(cls, path: Path) -> "Ledger":
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as exception:
@@ -120,7 +139,7 @@ class Ledger:
                 f"{path} is not valid JSON: {exception}. Inspect it, or delete it to start over — "
                 f"a fresh ledger re-downloads everything since SINCE."
             ) from exception
-        except OSError as exception:
+        except (OSError, UnicodeDecodeError) as exception:
             raise CorruptLedger(f"{path} could not be read: {exception}.") from exception
 
         if not isinstance(raw, dict):
@@ -263,7 +282,7 @@ class Ledger:
         return known
 
     def flush(self) -> None:
-        """Writes the whole ledger, or nothing at all. Called once per cycle."""
+        """Writes the whole ledger, or nothing at all. Does nothing when there is nothing new."""
         if not self._dirty:
             return
 
