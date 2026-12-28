@@ -88,7 +88,7 @@ def test_it_delivers_a_new_activity(tmp_path: Path) -> None:
     assert entry.files == ("111.fit",)
 
 
-def test_it_records_the_cycle_and_writes_the_ledger_once(tmp_path: Path) -> None:
+def test_it_records_the_cycle_in_the_ledger(tmp_path: Path) -> None:
     harness = harness_for(tmp_path, FakeGarminClient(activities=(RIDE,), archives={"111": ARCHIVE}))
 
     harness.sync.run_once()
@@ -109,6 +109,37 @@ def test_a_delivered_activity_is_never_downloaded_twice(tmp_path: Path) -> None:
 
     assert harness.client.downloaded == ["111"]
     assert result.delivered == 0
+
+
+def test_an_activity_delivered_by_another_process_is_not_downloaded_again(tmp_path: Path) -> None:
+    # The daemon is already up when `sync-once` runs next to it, on the same state folder.
+    daemon = harness_for(tmp_path, FakeGarminClient(activities=(RIDE,), archives={"111": ARCHIVE}))
+    manual = harness_for(tmp_path, FakeGarminClient(activities=(RIDE,), archives={"111": ARCHIVE}))
+    manual.sync.run_once()
+    (daemon.watch_dir / "111.fit").unlink()
+
+    daemon.sync.run_once()
+
+    assert daemon.client.downloaded == []
+    stored = Ledger.load(daemon.state_dir / LEDGER_FILENAME).entry("111")
+    assert stored is not None
+    assert stored.status is ActivityStatus.DELIVERED
+
+
+def test_a_delivery_survives_a_ledger_write_that_failed(tmp_path: Path) -> None:
+    harness = harness_for(tmp_path, FakeGarminClient(activities=(RIDE,), archives={"111": ARCHIVE}))
+    # A folder where the temp file belongs makes the write fail, but only once the download is under way.
+    blocker = harness.state_dir / f"{LEDGER_FILENAME}.tmp"
+    harness.client.on_download = lambda _: blocker.mkdir(parents=True)
+    with pytest.raises(OSError):
+        harness.sync.run_once()
+
+    blocker.rmdir()
+    (harness.watch_dir / "111.fit").unlink()
+    harness.sync.run_once()
+
+    assert harness.client.downloaded == ["111"]
+    assert Ledger.load(harness.state_dir / LEDGER_FILENAME).entry("111") is not None
 
 
 def test_an_activity_from_before_since_is_skipped_rather_than_downloaded(tmp_path: Path) -> None:
@@ -403,8 +434,14 @@ def test_there_is_nothing_to_do_before_since_arrives(tmp_path: Path) -> None:
 
 
 def test_since_now_is_resolved_once_and_survives_a_restart(tmp_path: Path) -> None:
-    harness = harness_for(tmp_path, FakeGarminClient(), SINCE="now")
-    harness.sync.run_once()
+    client = FakeGarminClient()
+    client.fail_listing_with(ConnectionFailed("no route to host"), times=1)
+    harness = harness_for(tmp_path, client, SINCE="now")
+    with pytest.raises(ConnectionFailed):
+        harness.sync.run_once()
+
+    # Already on disk, so a restart before the next cycle cannot move it.
+    assert Ledger.load(harness.state_dir / LEDGER_FILENAME).resolved_since == NOW
 
     harness.clock.advance(86400)
     harness.sync.run_once()

@@ -88,6 +88,7 @@ class Sync:
 
     def run_once(self) -> CycleResult:
         """Raises `RateLimited` and `AuthenticationFailed`; every other failure is absorbed per activity."""
+        self._ledger.reload()
         started_at = self._clock.now()
         since = self._ledger.resolve_since(
             sync_start(
@@ -96,6 +97,8 @@ class Sync:
                 now=started_at,
             )
         )
+        # Keeps `SINCE=now` if listing fails, and retries a failed write before anything more is downloaded.
+        self._flush()
 
         window = incremental_window(
             since=since,
